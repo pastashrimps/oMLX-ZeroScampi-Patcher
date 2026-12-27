@@ -1,0 +1,14 @@
+oMLX Model Patcher
+Copyright 2026 pastashrimps
+
+The zeropruned directory preserves pastashrimps/ZeroPruned-oMLX-Patcher
+version 1.0.1. See zeropruned/NOTICE and zeropruned/LICENSE.
+
+The Ling feasibility tools use the native oMLX implementation by Hygaard
+and oMLX contributors, including pull request 7096.
+https://github.com/jundot/omlx/pull/7096
+
+They load local JANG kernels from vMLX by Jinho Jang and contributors.
+https://github.com/jjang-ai/vmlx/tree/0291a23318619cbccda3336e5a74861caf65ce10
+
+No oMLX app, model weights or tokenizer are included.
