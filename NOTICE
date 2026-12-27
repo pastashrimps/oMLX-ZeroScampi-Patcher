@@ -1,14 +1,25 @@
 oMLX Model Patcher
 Copyright 2026 pastashrimps
 
-The zeropruned directory preserves pastashrimps/ZeroPruned-oMLX-Patcher
-version 1.0.1. See zeropruned/NOTICE and zeropruned/LICENSE.
+This distribution includes the ZeroPruned oMLX Patcher 1.0.1 by
+pastashrimps. Its original tree is unchanged. The combined command
+reuses selected verification and staging helpers from that source.
+https://github.com/pastashrimps/ZeroPruned-oMLX-Patcher/tree/596652a42add610556a868ea0a34a99ecb7f1644
 
-The Ling feasibility tools use the native oMLX implementation by Hygaard
-and oMLX contributors, including pull request 7096.
+The pinned Ling 3.3 architecture backport contains work by Hygaard
+and oMLX contributors from jundot/omlx pull request 7096. This project
+packages its runtime delta and modifies format discovery, loading,
+admin messaging and the draft layer reader for Option A.
 https://github.com/jundot/omlx/pull/7096
+https://github.com/jundot/omlx/tree/ecb187e826b3fb9be23709d9ca8a965928c38dda
 
-They load local JANG kernels from vMLX by Jinho Jang and contributors.
+The Metal kernels and mixed expert modules are derived from vMLX,
+Copyright 2025-2026 JANGQ AI (Jinho Jang & contributors). Modifications
+include a private import namespace, a reduced kernel selection, BF16
+prefill and the JANGT outlier threadgroup-width correction.
 https://github.com/jjang-ai/vmlx/tree/0291a23318619cbccda3336e5a74861caf65ce10
 
+Retain the accompanying licenses and notices. The vMLX usage restriction
+and attribution notice is reproduced in full with the kernels. See the
+separate ZeroPruned, oMLX and vMLX notices in the distribution.
 No oMLX app, model weights or tokenizer are included.

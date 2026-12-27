@@ -1,0 +1,455 @@
+# Combined copy-only installer. The functions above come from ZeroPruned 1.0.1.
+RELEASE = "@VERSION@"
+DIGEST = "@DIGEST@"
+RECORD = "oMLX-Model-Patcher.json"
+LING = "omlx/patches/ling_jang/"
+
+
+def check_signature(app):
+    command(CODESIGN, "--verify", "--deep", "--strict", "--verbose=2", app)
+
+
+def source_file(r, rel):
+    p = r / rel
+    need(
+        rel.startswith("omlx/")
+        and ".." not in Path(rel).parts
+        and p.resolve() == p
+        and not p.is_symlink(),
+        "Unsafe resource path: " + rel,
+    )
+    return data_file(p) if p.exists() else None
+
+
+def fingerprint(body):
+    return None if body is None else sha(body)
+
+
+def edit(rel, current, changes):
+    text = "" if current is None else current.decode("utf-8")
+    for i, (old, new) in enumerate(changes, 1):
+        need(
+            (old and text.count(old) == 1) or (not old and not text),
+            "Ambiguous or incompatible edit {} in {}".format(i, rel),
+        )
+        text = text.replace(old, new, 1)
+    ast.parse(text, filename=rel)
+    return text.encode()
+
+
+def compose(r, data, version, build, libs):
+    c = data["compat"]
+    need(
+        (version, build) == (c["source_version"], c["source_build"]),
+        "Unqualified oMLX build {} ({}). No files changed.".format(version, build),
+    )
+    need(
+        libs == c["libraries"], "Unqualified MLX library combination. No files changed."
+    )
+    for rel, expected in c["interfaces"].items():
+        need(sha(data_file(r / rel)) == expected, "Unqualified interface: " + rel)
+    need(
+        not (r / RECORD).exists() and not (r / RECORD).is_symlink(),
+        "Source already has a combined receipt. Verify it against the original using --verify APP.",
+    )
+    need(
+        not (r / LING).exists() and not (r / LING).is_symlink(),
+        "Existing Ling adapter found.",
+    )
+    zero, pr = data["zero"], data["pr"]
+    zp = r / RECEIPT
+    installed = zp.exists()
+    need(not zp.is_symlink(), "Linked ZeroPruned receipt.")
+    if installed:
+        rec = json.loads(data_file(zp))
+        need(
+            rec.get("adapter") == PACKAGE
+            and rec.get("version") in (VERSION, "1.0.0")
+            and all(
+                rec.get(k) == c[k]
+                for k in (
+                    "libraries",
+                    "files",
+                    "original_files",
+                    "source_version",
+                    "source_build",
+                )
+            ),
+            "ZeroPruned receipt differs from the qualified release.",
+        )
+    else:
+        need(
+            not (r / P64).exists() and not (r / P64).is_symlink(),
+            "Unrecorded P64 reader found.",
+        )
+    names = set(pr) | set(c["files"]) | set(data["add"])
+    original = {rel: source_file(r, rel) for rel in sorted(names)}
+    current = original.copy()
+    # Normalize both source variants to the ZeroPruned state first. No disk edits here.
+    if not installed:
+        current.update(plan(r, zero))
+        for rel, text in zero["add"].items():
+            need(original[rel] is None, "Existing ZeroPruned reader file: " + rel)
+            current[rel] = text.encode()
+    for rel, expected in c["files"].items():
+        possible = {expected}
+        if rel in pr:
+            need(
+                expected == pr[rel]["before"], "Invalid shared-file transition: " + rel
+            )
+            possible.add(pr[rel]["after"])
+        need(
+            fingerprint(current[rel]) in possible, "Unexpected ZeroPruned file: " + rel
+        )
+        if not installed and rel not in pr and rel in c["original_files"]:
+            need(
+                fingerprint(original[rel]) == c["original_files"][rel],
+                "Unqualified ZeroPruned input: " + rel,
+            )
+    states = {
+        state: [
+            rel for rel, item in pr.items() if fingerprint(current[rel]) != item[state]
+        ]
+        for state in ("before", "after")
+    }
+    if not states["before"]:
+        present = False
+        for rel, item in pr.items():
+            current[rel] = edit(rel, current[rel], item["changes"])
+            need(sha(current[rel]) == item["after"], "Incorrect PR result: " + rel)
+    elif not states["after"]:
+        present = True
+    else:
+        fail = min(states.values(), key=len)
+        raise Stop("Partial or changed PR #7096. Check " + ", ".join(fail[:4]))
+    for rel, changes in data["hooks"].items():
+        current[rel] = edit(rel, current[rel], changes)
+    for rel, text in data["add"].items():
+        need(current[rel] is None, "Existing Ling adapter resource: " + rel)
+        current[rel] = text.encode()
+    for rel in current:
+        if rel.endswith(".py") and original[rel] == current[rel]:
+            need(not bytecodes(r / rel), "Stale reader bytecode: " + rel)
+    return (
+        original,
+        current,
+        {
+            "ZeroPruned": "present" if installed else "added",
+            "7096": "present" if present else "added",
+            "Ling JANGHT": "added",
+        },
+    )
+
+
+def examine(source, data):
+    version, build, reference = inputs(source)
+    r = resources(source)
+    libs = contracts(r)
+    original, final, actions = compose(r, data, version, build, libs)
+    check_signature(source)
+    changes = {k: v for k, v in final.items() if original[k] != v}
+    rec = dict(
+        version=RELEASE,
+        package=DIGEST,
+        source=reference,
+        source_version=version,
+        source_build=build,
+        libraries=libs,
+        actions=actions,
+        zeropruned=PACKAGE,
+        pr=data["compat"]["pr"]["head"],
+        before={k: fingerprint(v) for k, v in original.items()},
+        after={k: sha(v) for k, v in final.items()},
+    )
+    return rec, changes
+
+
+def verify(source, target, result):
+    rec, changes = result
+    need(target != source and target.is_dir(), "Choose the separate, patched app.")
+    version, build, _ = inputs(target)
+    need(
+        (version, build) == (rec["source_version"], rec["source_build"]),
+        "Unexpected app version.",
+    )
+    r = resources(target)
+    need(contracts(r) == rec["libraries"], "MLX libraries changed.")
+    need(
+        json.loads(data_file(r / RECORD)) == rec,
+        "Different patch receipt or source app.",
+    )
+    for rel, expected in rec["after"].items():
+        need(sha(data_file(r / rel)) == expected, "Wrong patched file: " + rel)
+        if rel.endswith(".py"):
+            need(not bytecodes(r / rel), "Obsolete compiled code for " + rel)
+    check_signature(target)
+    need(
+        data_file(source / "Contents/Info.plist")
+        == data_file(target / "Contents/Info.plist"),
+        "Application metadata changed.",
+    )
+    ent = [
+        command(CODESIGN, "-d", "--entitlements", "-", app) for app in (source, target)
+    ]
+    need(ent[0] == ent[1], "Application entitlements changed.")
+    before, after = [
+        plistlib.loads(
+            data_file(app / "Contents/_CodeSignature/CodeResources", 64 << 20)
+        )["files2"]
+        for app in (source, target)
+    ]
+    new = {"Resources/" + k for k in changes if rec["before"][k] is None} | {
+        "Resources/" + RECORD
+    }
+    modified = {"Resources/" + k for k in changes if rec["before"][k] is not None}
+    removed = {
+        "Resources/" + str(p.relative_to(resources(source)))
+        for k in changes
+        if k.endswith(".py")
+        for p in bytecodes(resources(source) / k)
+    }
+    need(set(after) - set(before) == new, "Unexpected added resources.")
+    need(set(before) - set(after) == removed, "Unexpected removed resources.")
+    actual = {k for k in set(before) & set(after) if before[k] != after[k]}
+    need(
+        actual == modified,
+        "Unexpected changed resources: " + ", ".join(sorted(actual ^ modified)[:4]),
+    )
+    need(
+        identity(source) == rec["source"], "The source app changed during verification."
+    )
+
+
+def stage(source, target, result):
+    rec, changes = result
+    clone(source, target)
+    need(identity(target) == rec["source"], "Source changed during cloning.")
+    verify_signature(target)
+    r = resources(target)
+    for rel, body in changes.items():
+        f = r / rel
+        need(
+            fingerprint(source_file(r, rel)) == rec["before"][rel],
+            "Resource changed: " + rel,
+        )
+        if rel.endswith(".py"):
+            for cache in bytecodes(f):
+                need(
+                    cache.resolve() == cache
+                    and cache.is_file()
+                    and cache.stat().st_nlink == 1,
+                    "Unexpected bytecode path for " + rel,
+                )
+                cache.unlink()
+        if rec["before"][rel] is not None:
+            need(
+                f.stat().st_nlink == 1
+                and f.stat().st_ino != (resources(source) / rel).stat().st_ino,
+                "Expected a private copy of " + rel,
+            )
+            f.chmod(f.stat().st_mode | stat.S_IWUSR)
+            f.write_bytes(body)
+        else:
+            f.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            need(f.resolve() == f, "Invalid output file: " + rel)
+            with f.open("xb") as out:
+                out.write(body)
+            f.chmod(0o644)
+    with (r / RECORD).open("x") as out:
+        json.dump(rec, out, indent=2, sort_keys=True)
+        out.write("\n")
+    (r / RECORD).chmod(0o644)
+    print("Signing and verifying the new copy…")
+    command(
+        CODESIGN,
+        "--force",
+        "--sign",
+        "-",
+        "--timestamp=none",
+        "--preserve-metadata=identifier,entitlements,flags,runtime",
+        target,
+    )
+    verify(source, target, result)
+
+
+def build(source, output, result):
+    need(output.suffix == ".app" and output != source, "Choose a separate .app output.")
+    need(
+        not any(
+            p.name.lower().endswith(".app")
+            or p.name.lower() == ".omlx"
+            or (p / "model.safetensors.index.json").exists()
+            for p in output.parents
+        ),
+        "Keep the output outside app bundles, oMLX profiles and model directories.",
+    )
+    if output.exists():
+        verify(source, output, result)
+        print("Existing copy verified. No changes made.\n" + str(output))
+        return
+    output.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    need(output.parent.resolve() == output.parent, "Output directory changed.")
+    with tempfile.TemporaryDirectory(prefix=".omlx-patch-", dir=output.parent) as name:
+        staged = Path(name) / "oMLX.app"
+        stage(source, staged, result)
+        native_rename(staged, output, 4)  # RENAME_EXCL, never replace an existing app
+    print("Ready.\n" + str(output))
+    print(
+        "Quit other oMLX instances before opening this copy. It uses the normal profile."
+    )
+    print(
+        "For Ling, select MLX VLM. Toggle Lightning MTP and reload to use the packed draft."
+    )
+
+
+def audit(app, data):
+    """Read-only comparison for later oMLX builds. No import from the app."""
+    version, build, _ = inputs(app)
+    r = resources(app)
+    c = data["compat"]
+    site = r / "Python"
+    print(
+        "oMLX {} ({}). Read-only comparison with {} ({}).".format(
+            version, build, c["source_version"], c["source_build"]
+        )
+    )
+    for key, value in sorted(c["libraries"].items()):
+        versions = [
+            p.name[len(key) + 1 : -10]
+            for p in site.glob(
+                "framework-mlx-base/lib/python*/site-packages/" + key + "-*.dist-info"
+            )
+        ]
+        actual = ", ".join(versions) or "absent"
+        print(
+            "  {}  {}".format(
+                key,
+                actual if versions == [value] else actual + "  (tested " + value + ")",
+            )
+        )
+    applied = (r / RECORD).is_file()
+    print("Combined receipt found." if applied else "No combined receipt.")
+    zero = data["zero"]
+    print(
+        "ZeroPruned receipt found."
+        if (r / RECEIPT).is_file()
+        else "No separate ZeroPruned receipt."
+    )
+    changed = set()
+    states = {}
+    for rel in sorted(set(c["files"]) | set(data["pr"]) | set(c["interfaces"])):
+        raw = source_file(r, rel)
+        digest = fingerprint(raw)
+        if rel in c["interfaces"]:
+            if digest != c["interfaces"][rel]:
+                changed.add(rel)
+        if rel in c["files"]:
+            if digest in (c["files"][rel], c["original_files"].get(rel)):
+                if rel in c["original_files"] and digest == c["original_files"][rel]:
+                    digest = c["files"][rel]
+            elif rel not in data["pr"]:
+                changed.add(rel)
+            elif raw is not None and digest != data["pr"][rel]["after"]:
+                try:
+                    digest = sha(edit(rel, raw, zero["edits"][rel]))
+                except (Stop, SyntaxError, UnicodeError):
+                    changed.add(rel)
+        if rel in data["pr"]:
+            spec = data["pr"][rel]
+            label = next(
+                (st for st in ("before", "after") if digest == spec[st]), "different"
+            )
+            states[label] = states.get(label, 0) + 1
+            if label == "different":
+                changed.add(rel)
+    print(
+        "PR #7096 input / output / different  {}/{}/{}".format(
+            *(states.get(k, 0) for k in ("before", "after", "different"))
+        )
+    )
+    for name in sorted(changed):
+        print("  Review " + name)
+    print("Report only. Use --check on the original to validate all preconditions.")
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(
+        description="Build a separate locally signed oMLX copy. Offline and copy-only."
+    )
+    parser.add_argument(
+        "--version", action="version", version="oMLX Model Patcher " + RELEASE
+    )
+    parser.add_argument(
+        "--source",
+        type=path_arg,
+        default=DEFAULT,
+        metavar="APP",
+        help="original app (default /Applications/oMLX.app)",
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--audit",
+        action="store_true",
+        help="report version and interface differences without editing or importing app code",
+    )
+    group.add_argument(
+        "--check", action="store_true", help="check compatibility without writing"
+    )
+    group.add_argument(
+        "--verify",
+        type=path_arg,
+        metavar="APP",
+        help="compare a patched copy to its source",
+    )
+    group.add_argument(
+        "--output",
+        type=path_arg,
+        metavar="APP",
+        help="create a new .app on the same APFS volume",
+    )
+    args = parser.parse_args()
+    need(
+        sys.platform == "darwin" and platform.machine() == "arm64",
+        "Run on the Apple Silicon Mac.",
+    )
+    need(os.geteuid() != 0, "Run as your normal user, without sudo.")
+    raw = zlib.decompress(base64.b64decode(BLOB))
+    need(sha(raw) == DIGEST, "Damaged embedded package.")
+    data = json.loads(raw)
+    source = path_arg(args.source)
+    print("oMLX Model Patcher " + RELEASE + "  ·  offline\n" + str(source))
+    if args.audit:
+        audit(source, data)
+        return
+    result = examine(source, data)
+    rec, changes = result
+    print(
+        "Qualified oMLX {} ({})  ·  MLX {}".format(
+            rec["source_version"], rec["source_build"], rec["libraries"]["mlx"]
+        )
+    )
+    for key, action in rec["actions"].items():
+        print(
+            "  "
+            + key
+            + "  ·  "
+            + ("already present" if action == "present" else "include in copy")
+        )
+    if args.check:
+        print("Compatibility check passed. No changes made.")
+    elif args.verify:
+        verify(source, args.verify, result)
+        print(
+            "Signatures, entitlements, receipt and resources verified.\n"
+            + str(args.verify)
+        )
+    else:
+        folder = "{}-{}-{}-{}".format(
+            rec["source_version"],
+            rec["source_build"],
+            source_id(rec["source"])[:10],
+            DIGEST[:10],
+        )
+        output = args.output or path_arg(BASE / "Patched" / folder / "oMLX.app")
+        build(source, output, result)

@@ -1,0 +1,66 @@
+{
+  "files": {
+    "omlx/admin/accuracy_benchmark.py": "0822805991110bb655ce3161b98eca778d52014934a9a373af15296c425c1e14",
+    "omlx/admin/benchmark.py": "1312cf2fe13e9ec00f117de9644b35e6605d546c972c2b5ae9013a5342c55793",
+    "omlx/engine_pool.py": "a126d1e0c62bba289ec6debb8b99fa66c4d94579324afb59d2d57caba593111b",
+    "omlx/memory_monitor.py": "1da1bee4604430bc395097455c6b2f354c176141a0aed5dc498358e50620ecab",
+    "omlx/patches/mistral_large5/gdp.py": "6e36dd5479015cb6df947f56ea648e8eaad99cb286f399036d32d0ba3892465d",
+    "omlx/patches/mistral_large5/language.py": "08b24ba628d41841a829758f5745ad26ca70785a6b643c3e71d1060449d03eff",
+    "omlx/patches/mistral_large5/loading.py": "1f248dd3150f7faa94dc2fadde87cf48e9cb481f108b95a262eee2ef6fc66682",
+    "omlx/patches/mistral_large5/moe.py": "229bd399830ec489afacd724847cb55249e1b00bd55475daf1cbce58e7732ad9",
+    "omlx/patches/mistral_large5/p64/COPYING.txt": "de69b4352c9952cd5f0f4b8cb4584782a07f02c9ba82aeb5d496aa2b7fe5457d",
+    "omlx/patches/mistral_large5/p64/NOTICE.txt": "484db840462a23b31f3bd388cf42bad4b351f015eff768ccc9cc006f2be531ab",
+    "omlx/patches/mistral_large5/p64/__init__.py": "8b05390f6625829cd4e85750473442d3f885e944031b9d592026cb3e5f413cde",
+    "omlx/patches/mistral_large5/p64/experts.py": "b2b3d7251cd2ccce7b85a4b5ab97712a215dfd81d4fd8c49f42fd9d2cb2ca6d0",
+    "omlx/patches/mistral_large5/p64/exponents.py": "0d20b3eeefd7fb4aed639caa96ada69de929c87332e7e2412f350e9194e08ed0",
+    "omlx/patches/mistral_large5/p64/format.py": "f9c544f8af061a1287cb7d3f956115dbc23320a592b749f31e9bf15e6129df99",
+    "omlx/patches/mistral_large5/p64/nax_packed.py": "8acae4842499bb4a77c50cdbc7df94f628d040b3c76d5e6c4fdc2ee9881cf9f8",
+    "omlx/patches/mistral_large5/p64/oq4e.json": "7e3ec821d24e316e71c6c844b8c3bf05bac558f75d04b8db2995036adb863d0f",
+    "omlx/patches/mistral_large5/p64/policy.py": "f10e5b414015c9f15ea50cdcd15ae0ac0ca54e5f28cd2df75f7864d93b78f93f",
+    "omlx/patches/mistral_large5/p64/pr_packed.py": "562cd5291e5c3a3c1d323d84521aea06c71ca86ac449d44ad1c25e107b3ffbd8",
+    "omlx/patches/mistral_large5/p64/precision.py": "7ed36ace6f840d5a9165df27c3258db078d890bb23a4a45279a09933756db37a",
+    "omlx/patches/mistral_large5/p64/reader.py": "4255aa52c7d2ea8c28854b5bab8f2353ff892f9f79e0386ec4bc65edac2a017c",
+    "omlx/patches/mistral_large5/p64/recurrence.py": "616c65a4b51a4e22b316f7030eb2362dc48bea19c6de0fa656d16052b46dbda4",
+    "omlx/patches/mistral_large5/p64/releases.json": "844ca56e48047df43029d0bf86a3e472e383112e9552395752742354e54cd429",
+    "omlx/patches/mistral_large5/p64/template.py": "d4b1587fa08b2217300018b91037e1db5b4ba1374269c0be8c87cde1312f10d3",
+    "omlx/patches/mistral_large5/p64/tile_down.py": "5a58d9327ae5f4e56975c241a9af572c068353dd4cf87de6270aac3a496ba8b4",
+    "omlx/patches/mistral_large5/p64/tile_up.py": "b3aece7936af2f1c0dba6796cb37b34b25b23d3948fe06ae15268d9ddc9a08ee",
+    "omlx/patches/mistral_large5/p64/tiles.py": "e119c01a91549612d05268352466cf95e982a112c8c9cb815626d60ae4c1cc6a",
+    "omlx/patches/mistral_large5/p64/xylo-8.json": "a800728a221da3dbe0057619a3102d8d050d6522b4601f64f7e21760bf804412",
+    "omlx/patches/mistral_large5/p64/xylo-bf16.json": "1734fb594bb58283a462be9d4f047ce7fb0454cd3cca554b6dc8d19782098679",
+    "omlx/patches/mistral_large5/sparse_mqa.py": "92c7bfd1af3a7e08d66b2b0838a2fdcf10c46ffd9858a44a455fd391a6e31a59"
+  },
+  "interfaces": {
+    "omlx/model_discovery.py": "b22b9d294034edc135ecbb9c456512c91f00e9e3e810f2d9ec69d60d386d3d00",
+    "omlx/model_settings.py": "720a867c5f34906514e39aa081af4b93a7d4cdb756e60b79d826f64124e09e87",
+    "omlx/patches/bailing_hybrid/__init__.py": "eaa83fe4fbb88d3963f2431a8b6284e109cc8ff7b7ee5a0d092068c33b69fa22",
+    "omlx/patches/mlx_lm_mtp/__init__.py": "fd1c90ef36625515a2d29f4cf0640f0f2c1bb840e723cda7f47d246c0a1b9686",
+    "omlx/patches/mlx_lm_mtp/batch_generator.py": "2c84e10739a62f32044ae83507a954f3c3e08f0c331a734f31657d24e12405f4",
+    "omlx/patches/mlx_lm_mtp/deepseek_v4_dspark.py": "f5c56937e6c9309fb40ee23b2b1a6bba06a8fdc6b0bcfc3add75ed61b14bf255"
+  },
+  "libraries": {
+    "mlx": "0.32.5",
+    "mlx_lm": "0.32.3.dev8+g0d4d3d04f",
+    "mlx_metal": "0.32.5",
+    "mlx_vlm": "0.8.1"
+  },
+  "original_files": {
+    "omlx/admin/accuracy_benchmark.py": "30a8e6f33ededf5e436b5d1f17cdb7e7fcef79be03280052c6effc22cbb46a0e",
+    "omlx/admin/benchmark.py": "e83c989ff97faa2cb419840521a60d5ae8d36255af3fefbbf2d715e186675171",
+    "omlx/engine_pool.py": "525c51e21412485701cf811439aa1228537b2448465a67c5471b220a7b31a98d",
+    "omlx/memory_monitor.py": "ec032d6ef93964644fd86fd2a7374e545328e2f37d9053a730b1d4607981ec4f",
+    "omlx/patches/mistral_large5/gdp.py": "1deed534ae2da7679f11a069d910365f11bc0cd9c1927f5f591e71062277739f",
+    "omlx/patches/mistral_large5/language.py": "5e90e047e899010e9a4f071f07133beba5caa98627808d1ab4338da09761ae1d",
+    "omlx/patches/mistral_large5/loading.py": "fedcb9419c2aedcdd5da54eb7070daa9fc68b14b9b41c8a0f725f52c048c3672",
+    "omlx/patches/mistral_large5/moe.py": "83e9fe8e6b75346c3ac88b7694f642be60516005e7f9fd4e2d1d27b510eb58d6",
+    "omlx/patches/mistral_large5/sparse_mqa.py": "9f30f3f56e3ee0d0aff4cc0d110656aafc063685f861e9d8eeeac85ff0f11e51"
+  },
+  "pr": {
+    "applied_delta": "41ba17de4f5144ab6ad72750d2511d5fcdeff188c99f7b47443698eb14adc6ef",
+    "head": "ecb187e826b3fb9be23709d9ca8a965928c38dda",
+    "merge_base": "396847114fd1b39a91ce0d2ccf8a07c5283b6a6a",
+    "repo": "https://github.com/jundot/omlx/pull/7096"
+  },
+  "source_build": "4515",
+  "source_version": "0.8.9"
+}

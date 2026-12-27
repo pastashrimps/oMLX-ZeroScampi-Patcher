@@ -1,0 +1,18 @@
+{
+  "omlx/patches/bailing_moe_v3_vl/__init__.py": [
+    ["Locate the bundled BF16 draft without importing MLX or loading tensors.", "Locate a supported Ling draft without importing MLX or loading tensors."],
+    ["    folder = Path(model_path) / \"dspark\"\n", "    from .. import ling_jang\n    if ling_jang.is_packed(model_path, config):\n        return ling_jang.draft_weights(model_path, config)\n    folder = Path(model_path) / \"dspark\"\n"]
+  ],
+  "omlx/patches/bailing_moe_v3_vl/vlm.py": [
+    ["    model, config = load_model(\n        path, get_model_classes=lambda config: (Model, ModelArgs)\n    )\n", "    from .. import ling_jang\n    if ling_jang.packed_checkpoint(path):\n        from ..ling_jang.native import load_target\n        model, config = load_target(path)\n    else:\n        model, config = load_model(\n            path, get_model_classes=lambda config: (Model, ModelArgs)\n        )\n"],
+    ["            model.attach_dspark(draft.parent)\n", "            model.attach_dspark(draft.parent)\n        elif getattr(model, '_ling_jang', False):\n            raise ValueError('Lightning MTP requires a complete Option A 2-bit draft. Disable MTP for target-only loading.')\n"]
+  ],
+  "omlx/patches/bailing_hybrid/dspark.py": [
+    ["    def __init__(self, model, args, draft, weights):\n", "    def __init__(self, model, args, draft, weights, *, load_layer=None):\n        if load_layer is None:\n            load_layer = _load_layer\n"],
+    ["            _load_layer(layer, args, weights, i)\n", "            load_layer(layer, args, weights, i)\n"],
+    ["    path = Path(path)\n    config = json.loads((path / \"config.json\").read_text())", "    path = Path(path)\n    if getattr(model, '_ling_jang', False):\n        from ..ling_jang.native import load_draft\n        return load_draft(path, model)\n    config = json.loads((path / \"config.json\").read_text())"]
+  ],
+  "omlx/admin/routes.py": [
+    ["Ling 3.3 Flash requires a compatible BF16 draft in dspark/", "Ling 3.3 Flash requires a matching BF16 or supported Option A 2-bit JANGT draft in dspark/"]
+  ]
+}
