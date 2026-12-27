@@ -6,12 +6,23 @@ These are offline development checks. They do not install the adapter, start a s
 
 - Apple M5 Ultra with 256 GiB memory
 - oMLX 0.8.9 build 4515 with [#7096](https://github.com/jundot/omlx/pull/7096) at `ecb187e8`, Python 3.11 and MLX 0.32.5
-- The exact local Option A target, tokenizer and DSpark sidecar in `~/.omlx/models/pastashrimps/Ling-3.3-flash-Option-A-JANGHT3.14-DSpark`
-- The JANG modules in `~/.omlx/builds/ling33-option-a/runtime` from [vMLX](https://github.com/jjang-ai/vmlx/tree/0291a23318619cbccda3336e5a74861caf65ce10). These modules remain a test dependency. These reference checks use the original external kernels for comparison. Model files and local runtime directories stay outside Git.
+- The original Option A 3.14 target, tokenizer and DSpark sidecar
+- The JANG modules from [vMLX](https://github.com/jjang-ai/vmlx/tree/0291a23318619cbccda3336e5a74861caf65ce10). These reference checks use the original external kernels for comparison. Model files and local runtime directories stay outside Git.
 
 ## Reproducing a check
 
-From the extracted directory, run the individual checks as needed. The shell script leaves each run's output in a unique temporary directory whose path it prints. It uses oMLX's bundled interpreter and sets offline mode and a temporary home.
+For current checks with Scampi 3.00 L45, 3.00 or 3.14 in a patched app, see [hardware checks](../../docs/maintenance.md#hardware-checks). These earlier probes require the original Option A checkpoint and its separate reference runtime.
+
+From the repository root, replace the example paths with the corresponding local directories. `OPTION_A_MODEL` contains `config.json` and `dspark/`. `OPTION_A_RUNTIME` contains `vmlx_engine/`.
+
+```sh
+cd tools/ling-probes
+export OPTION_A_MODEL="/path/to/option-a-3.14"
+export OPTION_A_RUNTIME="/path/to/reference-runtime"
+zsh -f run.zsh headers
+```
+
+The shell script leaves each run's output in a unique temporary directory whose path it prints. It uses oMLX's bundled interpreter and sets offline mode and a temporary home.
 
 | Command | Scope |
 | --- | --- |
@@ -28,4 +39,4 @@ Each test requests a 12 GiB MLX limit in its process. This is separate from tota
 
 This test uses the prompt in `streamproof.py`. It supplies a fixed five-token continuation to both target paths, compares logits, and tests a partial rejection at each layer. It uses real hidden taps to exercise the actual three-layer draft. Only the predictions through the end-of-turn token are part of the arithmetic check. The artificial tokens after the end marker serve to fill the verification block.
 
-The reported times measure a diagnostic that repeatedly reads weights. They cannot predict tokens per second in a resident server. See [the integration plan](../../docs/ling.md) for the remaining release tests.
+The reported times measure a diagnostic that repeatedly reads weights. See [resident server results](../../docs/validation.md) for measured generation rates.

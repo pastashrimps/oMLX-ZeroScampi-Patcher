@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 COMMAND = "oMLX Model Patcher.command"
 NAME = "oMLX-Model-Patcher-v" + VERSION
 PATCH = "omlx/patches/ling_jang/"
@@ -51,6 +51,9 @@ def payload():
             "__init__.py",
             "native.py",
             "option_a.json",
+            "scampi300.json",
+            "scampi300l45.json",
+            "compact.py",
             "kernels/NOTICE",
             "kernels/LICENSE",
         ]

@@ -18,7 +18,9 @@ The audit groups the 15 PR files into the known pre-backport state, the known po
 | `src/compatibility.json` | Tested versions, six related interfaces, ZeroPruned hashes and PR provenance |
 | `backports/7096/changes.json` | Exact old and new context for 78 runtime hunks with per-file input and result hashes |
 | `src/ling_edits.json` | Four integration points after the architecture support is present |
-| `adapters/ling_jang/option_a.json` | Model metadata, shard lengths, header hashes and optional full weight checksums |
+| `adapters/ling_jang/option_a.json`, `scampi300.json`, `scampi300l45.json` | Metadata, lengths, header hashes and full SHA-256 digests for 3.14, 3.00 and 3.00 L45 |
+| `adapters/ling_jang/__init__.py` | Exact configuration selection, including the second 3.14 configuration digest, and file checks |
+| `adapters/ling_jang/compact.py` | Compact row widths, inactive correction checks and expansion for both storage versions |
 | `tools/vendor_kernels.py` | Recreate the bounded kernel subset from the pinned vMLX commit after checking every input Git blob |
 | `build.py` and `src/combined.py.in` | Standalone command builder, preflight, copy, signing and verification |
 
@@ -45,7 +47,7 @@ The kernel refresh rewrites the checked-in subset. The normal package build uses
 
 ## Hardware checks
 
-Define `APP` as the verified app copy and `MODEL` as the Option A directory. Set `ZERO` to a restored ZeroPruned release for the separate P64 check. The header probe checks the model without importing MLX. The optional full check reads all 208.5 GiB. The small app probes import only the local app runtime, with a private test home.
+Define `APP` as the verified app copy and `MODEL` as a matching Scampi 3.00 L45, 3.00 or 3.14 directory. Set `ZERO` to a restored ZeroPruned release for the separate P64 check. The header probe checks the model without importing MLX. The optional full check reads 199–209 GiB. Add `--target-only` if checking a target without the draft. The small app probes import only the local app runtime, with a private test home.
 
 ```sh
 python3 -B tools/verify_option_a.py "$MODEL"
@@ -61,7 +63,10 @@ python3 -B tools/resident_check.py --app "$APP" --model "$MODEL" --benchmark
 python3 -B tools/resident_check.py --app "$APP" --model "$MODEL" --mtp --benchmark
 python3 -B tools/resident_check.py --app "$APP" --model "$MODEL" --mtp --depth 5 --benchmark
 python3 -B tools/resident_check.py --app "$APP" --model "$MODEL" --mtp --cache
+python3 -B tools/resident_check.py --app "$APP" --model "$MODEL" --mtp --long-prompt --extra-prompt
 ```
+
+The last command checks a fresh 32K prompt under a 240 GiB process ceiling. It attempts a 40K prompt next only if host pressure is normal and over 27 GiB remains free. Inspect `samples.extra-outcome` for success, a wrong answer, a prefill refusal or insufficient headroom. A successful exit alone does not establish 40K recall. Keep the memory guard enabled. The checker reserves 476 MiB for 3.00 or 771 MiB for L45 beyond the weight file sizes, plus a host margin of 13 GiB for short checks or 22 GiB for long ones.
 
 Optional `--results /path/to/new-file.json` saves synthetic answers and timing data locally. The cache test requires positive cached-token counts on repeated and continued prompts. The default test crosses the sparse-attention boundary. A queue response to an unload request is followed by polling model status and system memory.
 

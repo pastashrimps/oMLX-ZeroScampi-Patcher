@@ -95,6 +95,21 @@ class PackageTests(Case):
         with self.assertRaises(FileExistsError):
             build.build(self.root / "one")
 
+    def test_verified_destination_can_keep_its_dock_path(self):
+        select = self.loader["existing_destination"]
+        rec = {"package": "current", "version": build.VERSION}
+        folder = "Patched/build-source-previous/oMLX.app"
+        default = self.root / "Patched/build-source-now/oMLX.app"
+        self.assertEqual(select(default, rec), default)
+        info = self.put(folder + "/Contents/Resources/" + self.loader["RECORD"], "{}")
+        self.assertEqual(select(default, rec), default)
+        info.write_text(json.dumps(rec))
+        self.assertEqual(select(default, rec), self.root / folder)
+        (self.root / "Patched/build-source-link").symlink_to(self.root / folder)
+        self.assertEqual(select(default, rec), self.root / folder)
+        default.mkdir(parents=True)
+        self.assertEqual(select(default, rec), default)
+
     def test_refuse_nested_and_linked_output(self):
         (self.root / "link").symlink_to(self.root)
         self.put("model/model.safetensors.index.json", "{}")
@@ -106,11 +121,74 @@ class PackageTests(Case):
                 self.loader["build"](self.root / "source.app", path, None)
 
     def test_catalog(self):
-        catalog = json.loads(self.data["add"][build.PATCH + "option_a.json"])
-        self.assertEqual(len(catalog), 81)
-        self.assertEqual(sum("header_sha256" in v for v in catalog.values()), 71)
-        self.assertTrue(all(len(v["sha256"]) == 64 for v in catalog.values()))
-        self.assertEqual(catalog["dspark/dspark.safetensors"]["bytes"], 2325440002)
+        configs = set()
+        for name in ("option_a.json", "scampi300.json", "scampi300l45.json"):
+            with self.subTest(catalog=name):
+                catalog = json.loads(self.data["add"][build.PATCH + name])
+                self.assertEqual(len(catalog), 81)
+                configs.add(catalog["config.json"]["sha256"])
+                self.assertEqual(
+                    catalog["dspark/dspark.safetensors"]["bytes"], 2325440002
+                )
+                weights = 0
+                for key, fields in catalog.items():
+                    self.assertGreater(fields["bytes"], 0)
+                    self.assertRegex(fields["sha256"], r"^[0-9a-f]{64}$")
+                    self.assertNotEqual(fields["sha256"], "0" * 64)
+                    expected = {"bytes", "sha256"}
+                    if key.endswith(".safetensors"):
+                        weights += 1
+                        expected.update(("header_bytes", "header_sha256"))
+                        self.assertGreater(fields["header_bytes"], 8)
+                        self.assertLess(fields["header_bytes"], fields["bytes"])
+                        self.assertRegex(fields["header_sha256"], r"^[0-9a-f]{64}$")
+                    self.assertEqual(fields.keys(), expected)
+                self.assertEqual(weights, 71)
+        self.assertEqual(len(configs), 3)
+
+    def test_scampi_variant(self):
+        old = json.loads(self.data["add"][build.PATCH + "option_a.json"])
+        new = json.loads(self.data["add"][build.PATCH + "scampi300.json"])
+        self.assertEqual(new.keys(), old.keys())
+        self.assertIn(build.PATCH + "compact.py", self.data["add"])
+        changed = {k for k in old if old[k] != new[k]}
+        shards = {k for k in changed if k.startswith("model-")}
+        self.assertEqual(len(shards), 28)
+        self.assertEqual(
+            changed - shards,
+            {"config.json", "jang_config.json", "model.safetensors.index.json"},
+        )
+        for name in shards:
+            self.assertEqual(old[name]["bytes"] - new[name]["bytes"], 337 * 2**20 - 2)
+        self.assertEqual(
+            new["dspark/dspark.safetensors"], old["dspark/dspark.safetensors"]
+        )
+
+    def test_l45_inventory_and_storage(self):
+        base = json.loads(self.data["add"][build.PATCH + "scampi300.json"])
+        new = json.loads(self.data["add"][build.PATCH + "scampi300l45.json"])
+        self.assertEqual(new.keys(), base.keys())
+        layers = (8, 9, 10, 12, 13, 14, 17, 20, 24, 36, 41, 44, 45, 48, 59, 64)
+        changed = {k for k in new if base[k] != new[k]}
+        shards = {f"model-{i - 1:05d}-of-00070.safetensors" for i in layers}
+        self.assertEqual(
+            changed,
+            shards
+            | {"config.json", "jang_config.json", "model.safetensors.index.json"},
+        )
+        # Each unused FP16 correction becomes a two-byte positive zero.
+        gate_up_saved = 2 * (512 * 1280 * 2 - 2)
+        down_saved = 512 * 4096 * 2 - 2
+        guards_saved = 512 * (2 * 1280 + 4096) * 4
+        for name in shards:
+            old_len = base[name]["bytes"] - base[name]["header_bytes"]
+            new_len = new[name]["bytes"] - new[name]["header_bytes"]
+            if name.startswith("model-00044-"):
+                # Layer 45 restores 320 MiB. Its down and guards were compact.
+                delta = 320 * 2**20 - gate_up_saved
+            else:
+                delta = -(guards_saved + gate_up_saved + down_saved)
+            self.assertEqual(new_len - old_len, delta)
 
     def test_overlap_is_only_the_two_recorded_files(self):
         c = self.data["compat"]

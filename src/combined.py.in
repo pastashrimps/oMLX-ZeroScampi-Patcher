@@ -372,6 +372,28 @@ def audit(app, data):
     print("Report only. Use --check on the original to validate all preconditions.")
 
 
+def existing_destination(default, receipt):
+    """Preserve a previously verified Dock location after a local upgrade."""
+    if default.exists() or not default.parent.parent.is_dir():
+        return default
+    candidates = []
+    for parent in default.parent.parent.iterdir():
+        if not parent.name.startswith(default.parent.name.rsplit("-", 1)[0] + "-"):
+            continue
+        app = parent / "oMLX.app"
+        record = resources(app) / RECORD
+        if not record.is_file() or record.resolve() != record:
+            continue
+        try:
+            if json.loads(data_file(record)) == receipt:
+                candidates.append(app)
+        except (Stop, OSError, ValueError):
+            continue
+    # build() always verifies every sealed resource before reusing a copy.
+    need(len(candidates) <= 1, "Multiple matching apps. Use --verify APP.")
+    return candidates[0] if candidates else default
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(
@@ -451,5 +473,7 @@ def main():
             source_id(rec["source"])[:10],
             DIGEST[:10],
         )
-        output = args.output or path_arg(BASE / "Patched" / folder / "oMLX.app")
+        output = args.output or existing_destination(
+            path_arg(BASE / "Patched" / folder / "oMLX.app"), rec
+        )
         build(source, output, result)

@@ -1,12 +1,34 @@
 # Native Ling 3.3 in oMLX
 
-The combined patcher includes a native adapter for the existing Option A files. It targets oMLX 0.8.9 build 4515, MLX 0.32.5, and [PR #7096 at ecb187e8](https://github.com/jundot/omlx/pull/7096). See the [resident server results](validation.md) for full-model checks, speed and memory use.
+The combined patcher includes a native adapter for Scampi 3.00 L45, Scampi 3.00 and both exact 3.14 configurations. It targets oMLX 0.8.9 build 4515, MLX 0.32.5 and [PR #7096 at ecb187e8](https://github.com/jundot/omlx/pull/7096). See the [resident server results](validation.md) for full-model checks, speed and memory use.
 
 ## How it works
 
 Run the patcher once for a qualified oMLX build. Open the verified oMLX app and select the existing Ling model in the usual model list. With **Lightning MTP** off, the target loads alone. With it on, reload the model to attach the local 2-bit draft. Both modes use the ordinary dashboard, API address, authentication and model pool. The patcher's job ends before the server starts.
 
-## Early layer-by-layer checks on the real checkpoint
+## Checkpoint selection
+
+The adapter selects one catalog by the complete configuration digest before reading the weights. It accepts the original Option A 3.14 configuration and the distributed 3.14 configuration, which differs only in `local_build.name`. The other 80 catalog entries are identical. The two compact checkpoints each have their own catalog. A mixture of old configuration and new shard headers fails validation. An arbitrary directory with a similar name cannot activate the adapter.
+
+All three targets retain 68 routed layers, the same routing weights and the same three-layer 2-bit DSpark. Each routed layer has a gate, up and down projection. The table counts their 204 expert stacks by precision. Stored bits per parameter (BPW) use target tensor bytes only. The weight file sizes include headers and DSpark.
+
+| Scampi target | 2-bit | 2.5-bit | 3-bit | 4-bit | Stored BPW | Weight files |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3.00 L45 | 54 | 44 | 71 | 35 | 2.999965 | 199.303 GiB |
+| 3.00 | 56 | 42 | 71 | 35 | 2.999594 | 199.278 GiB |
+| 3.14 | 0 | 98 | 71 | 35 | 3.139824 | 208.493 GiB |
+
+## Compact layouts
+
+**Scampi 3.00** uses `scampi-guard-v1`. Its 28 calibrated 2-bit gate/up pairs each have a refitted down projection at its previous precision. The 42 other shards have the original 3.14 SHA-256 hashes. Packed rows in the 28 affected layers omit one zero guard word each. Unused down corrections are stored as a single positive zero. Expanded tensor shapes account for 3.006668 BPW.
+
+**Scampi 3.00 L45** uses `scampi-guard-v2`. It restores the matching 3.14 gate, up and down weights at layer 45 and keeps 27 calibrated pairs. Another 15 layers change storage only. This changes 16 of the 70 target shards relative to 3.00 and adds about 25 MiB on disk. Across 43 compact layers, 129 packed tensors omit a guard word per row. At layer 45 the stored widths of 321, 321 and 101 words expand to 322, 322 and 102 for Metal.
+
+For L45, the loader expands 75 single-value corrections and folds 90 full-sized, inactive gate/up corrections into broadcast views. It requires the exact shapes, positive-zero FP16 bits and only `-1` INT32 column indices before sharing storage. The 90 arrays represent 112.5 MiB of avoidable allocation. The live eight-column gate/up outliers at layers 67 and 69 stay intact. The expanded logical shapes account for 3.011423 BPW. Actual memory use depends on views, padding, caches and allocations.
+
+Both formats restore the padded stride before execution. Only the removal of padding and empty corrections is lossless. The 2-bit recalibration changes the model. Neither compact checkpoint met the strict four-bit quality criterion in its conversion tests.
+
+## Early checks on the original Option A checkpoint
 
 | Check | Observed result | Limit |
 | --- | --- | --- |
@@ -31,7 +53,7 @@ The streamed text check peaked at **5.31 GiB of MLX allocations** because it rel
 
 ### Layout and math
 
-- The 68 routed layers contain **98 × 2.5-bit JANGT, 71 × 3-bit JANGT and 35 × 4-bit JANGH** projection stacks. The existing oMLX FITQ trellis reader uses a different packing scheme. Preserve the JANG signs, scales, down-projection column factors, rotations and outlier columns. Keep the tile-width correction from the Option A loader for layers 67 and 69. Start with BF16 activation tiles.
+- The original 3.14 model’s 68 routed layers contain **98 × 2.5-bit JANGT, 71 × 3-bit JANGT and 35 × 4-bit JANGH** projection stacks. The existing oMLX FITQ trellis reader uses a different packing scheme. Preserve the JANG signs, scales, down-projection column factors, rotations and outlier columns. Keep the tile-width correction from the Option A loader for layers 67 and 69. Start with BF16 activation tiles.
 - Translate `linear_proj.N` to `linear_proj.layers.N`. For the nine compressed attention layers, map the original BF16 `kv_b_proj` to `w_kc` and `w_vc`. The current default sanitizer produces 18 names for a different attention layout. The draft uses that other layout, so a global rename would break it.
 - Read `dspark_config` from the target's `config.json` and the packing map from `dspark/dspark_config.json`. The local file `dspark/dspark.safetensors` contains 100 entries. Only the routed expert projections use 2 bits. Keep the other tensors at their stored precision. Share the target embedding and output head.
 - Keep the [native Ling DSpark interface](https://github.com/jundot/omlx/blob/ecb187e826b3fb9be23709d9ca8a965928c38dda/omlx/patches/bailing_hybrid/dspark.py), its five-position proposal block, 2,048-token draft window, and per-request caches. Begin with single-request speculation. Concurrent requests must use a tested fallback or be serialized.

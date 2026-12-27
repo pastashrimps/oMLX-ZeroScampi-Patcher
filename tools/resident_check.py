@@ -74,17 +74,48 @@ def require(ok, reason):
         raise RuntimeError(reason)
 
 
-def run(app, root, temp, mtp, bench, cached, depth, results):
+def run(
+    app,
+    root,
+    temp,
+    mtp,
+    bench,
+    cached,
+    depth,
+    results,
+    long_prompt=False,
+    extra_prompt=False,
+):
     cap = sysctl("hw.memsize") / G
     start = used()
-    weight = sum(p.stat().st_size for p in root.glob("model-*.safetensors")) / G + 2.17
-    need = weight + 13
+    # Check the selected catalog before committing a large amount of memory.
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "adapters"))
+    from ling_jang import draft_config, target_config
+
+    cfg = target_config(root)
+    if mtp:
+        draft_config(root)
+    weight = sum(p.stat().st_size for p in root.glob("model-*.safetensors")) / G
+    if mtp:
+        weight += (root / "dspark/dspark.safetensors").stat().st_size / G
+    storage = cfg.get("local_build", {}).get("scampi_storage")
+    # Budget all reconstructed guard words and empty correction shapes, even
+    # when a broadcast view ends up using less memory.
+    if storage == "scampi-guard-v1":
+        weight += 28 * 17 / 1024
+    elif storage == "scampi-guard-v2":
+        weight += (43 * 17 + 16 * 2.5) / 1024
+    else:
+        require(storage is None, "Unexpected Scampi storage layout")
+    need = weight + (22 if long_prompt else 13)
     print(
         f"Before {start:.2f} GiB used of {cap:.0f}, reserve and weights {need:.2f}, pressure {pressure()}",
         flush=True,
     )
     require(
-        pressure() == 1 and start + need < cap and 208 < weight < 209,
+        pressure() == 1 and start + need < cap and 197 < weight < 210,
         "insufficient memory or unexpected model",
     )
     require(
@@ -117,6 +148,7 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
             "ssd_cache_max_size": "3GB",
         },
         "memory": {
+            "prefill_memory_guard": True,
             "memory_guard_tier": "custom",
             "memory_guard_custom_ceiling_gb": 240.0,
         },
@@ -127,7 +159,7 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
         "models": {
             name: {
                 "enable_thinking": False,
-                "max_context_window": 8192,
+                "max_context_window": 65536 if long_prompt else 8192,
                 "max_tokens": 512,
                 "force_sampling": False,
                 "is_pinned": False,
@@ -220,6 +252,22 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
         return raw
 
     samples = {}
+    server_memory = {}
+
+    def capture_memory(label):
+        status = json.loads(ok("/api/status"))
+        ceiling = status.get("model_memory_max")
+        active = status.get("model_memory_used")
+        require(
+            isinstance(ceiling, int) and 0 < ceiling <= 240 * G,
+            f"Unexpected live memory ceiling {ceiling}",
+        )
+        server_memory[label] = {
+            "effective_ceiling_bytes": ceiling,
+            "loaded_model_bytes": active,
+            "max_concurrent_requests": cfg["scheduler"]["max_concurrent_requests"],
+        }
+        print(label, "active guard ceiling GiB", ceiling / G, flush=True)
 
     def chat(label, prompt, tokens=24, stream=False, expect=None, **extras):
         messages = (
@@ -357,11 +405,21 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
             )
             t = time.monotonic()
             ok(base + "/load", {})
+            load_seconds = round(time.monotonic() - t, 3)
+            after_load = round(used(), 2)
+            capture_memory("loaded")
             print(
                 f"Loaded in {time.monotonic() - t:.2f}s. System footprint {used():.2f} GiB.",
                 flush=True,
             )
             logdata = (profile / "logs" / "server.log").read_text()
+            observed = [
+                row.split(" - INFO - ")[-1]
+                for row in logdata.splitlines()
+                if "JANGHT loaded 70/70 shards" in row or "Loaded model: " in row
+            ]
+            for row in observed:
+                print(row, flush=True)
             for marker, expected in [
                 ("bundled DSpark", mtp),
                 ("DSpark JANGT 2-bit ready", mtp),
@@ -452,6 +510,66 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
                     16,
                     expect="apricot",
                 )
+            if long_prompt:
+                # A distinct prompt forces a new prefill. Check actual input length.
+                capture_memory("before_long_prompt")
+                chat(
+                    "long-prefill",
+                    "Remember the word ORCHID at the start of this passage. "
+                    + ("green sky " * 16384)
+                    + "What word were you asked to remember? Reply with that word alone.",
+                    16,
+                    expect="orchid",
+                )
+                n = samples["long-prefill"]["usage"]["prompt_tokens"]
+                require(32768 <= n < 33000, f"Unexpected prompt length {n}")
+                details = (
+                    samples["long-prefill"]["usage"].get("prompt_tokens_details") or {}
+                )
+                require(
+                    (details.get("cached_tokens") or 0) < 48,
+                    "Long-context test reused a nontrivial prefix",
+                )
+                capture_memory("after_long_prompt")
+            if extra_prompt:
+                # The 32K check remains mandatory. Measure one additional
+                # request only with room for host activity. Never raise a guard.
+                observation = {"outcome": "insufficient host headroom"}
+                if pressure() == 1 and used() + 27 < cap:
+                    capture_memory("before_extra_prompt")
+                    try:
+                        r = chat(
+                            "extra-prefill",
+                            "The word for this exercise is CEDAR. "
+                            + ("blue sea " * 20480)
+                            + "Which word was given at the beginning? Reply with that word alone.",
+                            16,
+                        )
+                    except RuntimeError as e:
+                        if len(e.args) != 2 or "Prefill would require" not in str(
+                            e.args[1]
+                        ):
+                            raise
+                        observation = {"outcome": "prefill guard", "detail": e.args[1]}
+                    else:
+                        usage = samples["extra-prefill"]["usage"]
+                        n = usage["prompt_tokens"]
+                        details = usage.get("prompt_tokens_details") or {}
+                        require(40960 <= n < 41200, f"Unexpected extra length {n}")
+                        require(
+                            (details.get("cached_tokens") or 0) < 48,
+                            "Extra test reused a nontrivial prefix",
+                        )
+                        correct = (r.get("content") or "").strip(
+                            " \t\n."
+                        ).upper() == "CEDAR"
+                        observation = {
+                            "outcome": "correct" if correct else "wrong answer",
+                            "tokens": n,
+                        }
+                    capture_memory("after_extra_prompt")
+                print("Exploratory 40K prefill", observation, flush=True)
+                samples["extra-outcome"] = observation
             if cached:
                 prefix = "This is a memory game. The original marker is LIME. " + (
                     "Read the words quietly. " * 90
@@ -604,6 +722,11 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
                 time.sleep(0.5)
             else:
                 raise RuntimeError("unload did not complete")
+            observed.extend(
+                row.split(" - INFO - ")[-1]
+                for row in (profile / "logs" / "server.log").read_text().splitlines()
+                if "Unloaded model: " in row
+            )
             print(
                 "Confirmed unloaded via model status, system usage",
                 round(used(), 2),
@@ -652,6 +775,14 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
                     "mtp": mtp,
                     "depth": depth,
                     "peak_system_gib": round(peak, 2),
+                    "load_seconds": load_seconds,
+                    "before_system_gib": round(start, 2),
+                    "loaded_system_gib": after_load,
+                    "model_memory_records": observed,
+                    "server_memory": server_memory,
+                    "prefix_cache": cached,
+                    "guard_ceiling_gib": 240,
+                    "guard_preflight_gib": 228,
                     "samples": samples,
                     "cycles": stats,
                 },
@@ -667,7 +798,7 @@ def main():
         "--app", type=Path, required=True, help="verified combined app copy"
     )
     parser.add_argument(
-        "--model", type=Path, required=True, help="Option A model directory"
+        "--model", type=Path, required=True, help="verified Scampi model directory"
     )
     parser.add_argument(
         "--mtp", action="store_true", help="enable the real 2-bit draft"
@@ -687,9 +818,21 @@ def main():
     group.add_argument(
         "--cache",
         action="store_true",
-        help="exercise temporary prefix caching and concurrent requests instead of a long prompt",
+        help="exercise temporary prefix caching and concurrent requests",
+    )
+    parser.add_argument(
+        "--long-prompt",
+        action="store_true",
+        help="also test a fresh roughly 32K prompt with the 240 GiB guard",
+    )
+    parser.add_argument(
+        "--extra-prompt",
+        action="store_true",
+        help="record an optional fresh 40K recall attempt after the 32K check",
     )
     args = parser.parse_args()
+    if args.extra_prompt and not args.long_prompt:
+        parser.error("--extra-prompt requires --long-prompt")
     if args.depth and not args.mtp:
         parser.error("--depth requires --mtp")
     app = args.app.resolve(strict=True)
@@ -716,6 +859,8 @@ def main():
             args.cache,
             args.depth,
             args.results,
+            args.long_prompt,
+            args.extra_prompt,
         )
 
 

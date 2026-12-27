@@ -69,11 +69,94 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(self.api.packed_checkpoint(alias))
         self.assertEqual(self.api.draft_config(alias, full=True)[0], self.cfg)
 
+    def test_distributed_314_has_one_pinned_difference(self):
+        original = json.loads(
+            (build.ROOT / "adapters/ling_jang/option_a.json").read_bytes()
+        )
+        catalog = self.api.SCAMPI_314
+        self.assertEqual(catalog.keys(), original.keys())
+        self.assertEqual(
+            {key for key in original if original[key] != catalog[key]}, {"config.json"}
+        )
+        self.assertEqual(
+            catalog["config.json"],
+            {
+                "bytes": 140222,
+                "sha256": "7122eaa9ea1f461c58ec8bd47802718eabb7d1bec61c2a380307e900519ef292",
+            },
+        )
+
+    def test_distributed_314_target_draft_and_renamed_config(self):
+        cfg = {**self.cfg, "local_build": {"name": "Scampi 3.14"}}
+        raw = json.dumps(cfg).encode()
+        self.api.SCAMPI_314 = {
+            **self.api.CATALOG,
+            "config.json": {
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            },
+        }
+        path = self.root / "config.json"
+        path.write_bytes(raw)
+        self.assertEqual(self.api.target_config(self.root, full=True), cfg)
+        self.assertEqual(self.api.draft_config(self.root, full=True)[0], cfg)
+        self.assertIsNone(self.api.draft_weights(self.root, self.cfg))
+        # Keep the byte count. A different name must still fail both entry points.
+        path.write_bytes(raw.replace(b"Scampi 3.14", b"Scampi 3.15"))
+        for loader in (self.api.target_config, self.api.draft_config):
+            with (
+                self.subTest(loader=loader.__name__),
+                self.assertRaisesRegex(ValueError, "Unknown or ambiguous"),
+            ):
+                loader(self.root)
+
+    def test_select_one_catalog_and_reject_mixing(self):
+        # Every shard must come from the one catalog selected by config.json.
+        legacy = self.api.CATALOG
+        compact = dict(legacy)
+        self.api.CATALOG = compact
+        cfg = {**self.cfg, "local_build": {"scampi_storage": "scampi-guard-v1"}}
+        self.entry("config.json", json.dumps(cfg).encode())
+        name = self.api.TARGET_SHARDS[0]
+        old_shard = (self.root / name).read_bytes()
+        self.entry(name, old_shard.replace(b"{}", b"[]"), 10)
+        self.api.CATALOG = legacy
+        self.api.SCAMPI = compact
+        self.assertEqual(self.api.target_config(self.root, full=True), cfg)
+        self.assertEqual(self.api.draft_config(self.root, full=True)[0], cfg)
+        self.assertIsNone(self.api.draft_weights(self.root, self.cfg))
+        (self.root / name).write_bytes(old_shard)
+        with self.assertRaises(ValueError):
+            self.api.target_config(self.root)
+        self.api.SCAMPI = legacy
+        (self.root / "config.json").write_bytes(json.dumps(self.cfg).encode())
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            self.api.target_config(self.root)
+
     def test_missing_draft_leaves_target_available(self):
         (self.root / self.api.DRAFT).unlink()
         with self.assertLogs("ling_layout", level="WARNING"):
             self.assertIsNone(self.api.draft_weights(self.root, self.cfg))
         self.assertEqual(self.api.target_config(self.root), self.cfg)
+
+    def test_l45_config_selects_only_its_own_shards(self):
+        original = self.api.CATALOG
+        shard = self.api.TARGET_SHARDS[0]
+        self.api.CATALOG = dict(original)
+        cfg = {**self.cfg, "local_build": {"scampi_storage": "scampi-guard-v2"}}
+        self.entry("config.json", json.dumps(cfg).encode())
+        old = (self.root / shard).read_bytes()
+        self.entry(shard, old.replace(b"{}", b"[]"), 10)
+        self.api.SCAMPI_L45 = self.api.CATALOG
+        self.api.CATALOG = original
+        self.assertEqual(self.api.target_config(self.root, full=True), cfg)
+        self.assertEqual(
+            self.api.draft_weights(self.root, cfg), self.root / self.api.DRAFT
+        )
+        self.assertIsNone(self.api.draft_weights(self.root, self.cfg))
+        (self.root / shard).write_bytes(old)
+        with self.assertRaisesRegex(ValueError, "tensor layout"):
+            self.api.target_config(self.root)
 
     def test_wrong_sidecar_and_sibling_config(self):
         self.assertIsNone(

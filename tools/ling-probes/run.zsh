@@ -1,12 +1,10 @@
 #!/bin/zsh -f
 # Offline developer checks for this specific Option A build on the M5 Ultra.
-# These are diagnostics, not an installer or a chat server.
+# These diagnostics use the original 3.14 checkpoint and reference runtime.
 set -euo pipefail
 here="${0:A:h}"
 app="/Applications/oMLX.app"
 bin="$app/Contents/MacOS/omlx-cluster-python"
-runtime="$HOME/.omlx/builds/ling33-option-a/runtime"
-model="$HOME/.omlx/models/pastashrimps/Ling-3.3-flash-Option-A-JANGHT3.14-DSpark"
 case "${1:-headers}" in
   headers) code=probe.py ;;
   draft) code=draftproof.py ;;
@@ -16,6 +14,12 @@ case "${1:-headers}" in
   stream) code=streamproof.py ;;
   *) print -u2 'Usage: zsh -f run.zsh [headers|draft|blocks|boundary|vision|stream]'; exit 2 ;;
 esac
+model="${OPTION_A_MODEL:?Set OPTION_A_MODEL to the original 3.14 model directory}"
+runtime="${OPTION_A_RUNTIME:?Set OPTION_A_RUNTIME to the directory containing vmlx_engine}"
+# Resolve relative paths before switching to the isolated test directory.
+model="${model:A}"
+runtime="${runtime:A}"
+[[ "$runtime" != *:* ]] || { print -u2 'The runtime must be a single PYTHONPATH entry.'; exit 1; }
 [[ -x "$bin" && -e "$runtime/vmlx_engine/jangt/switch.py" && -e "$model/dspark/dspark_config.json" ]] || { print -u2 'Requires the installed oMLX app, Option A test runtime and original Ling bundle.'; exit 1; }
 [[ -f "$app/Contents/Resources/omlx/patches/bailing_hybrid/dspark.py" ]] || { print -u2 'Missing the native Ling 3.3 DSpark implementation.'; exit 1; }
 scratch="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/ling-probe.XXXXXX")"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Option A loader. Only model-local modules change. oMLX owns the engine and caches."""
+"""Scampi loader. Only model-local modules change. oMLX owns the engine and caches."""
 
 import gc
 import logging
@@ -14,6 +14,7 @@ from mlx_lm.generate import wired_limit
 from ..bailing_hybrid import dspark
 from ..bailing_moe_v3_vl.model import Model, ModelArgs, bailing_hybrid
 from . import DRAFT, TARGET_SHARDS, draft_config, target_config
+from .compact import LAYOUT, LAYOUT_V2, expand
 from .kernels.jangt.switch import JTMixedSwitchGLU
 
 log = logging.getLogger(__name__)
@@ -95,14 +96,21 @@ def construct(config):
     nn.quantize(model, group_size=64, bits=8, class_predicate=select)
     if len(affine) != 761 or applied != affine.keys():
         raise ValueError(
-            "Option A affine quantization map does not match the installed model"
+            "Scampi affine quantization map does not match the installed model"
         )
+    storage = config.get("local_build", {}).get("scampi_storage")
+    if storage not in (None, LAYOUT, LAYOUT_V2):
+        raise ValueError("Unsupported Scampi storage format")
+    model._scampi_compact = storage is not None
+    model._scampi_layout = storage
     model._ling_jang = True
     model.eval()
     return model
 
 
 def remap(model, raw):
+    if model._scampi_compact:
+        raw = expand(raw, model._scampi_layout)
     weights = model.sanitize(raw)
     # Only the compressed target uses transposed w_kc and w_vc.
     for name in list(weights):
