@@ -1,5 +1,7 @@
 # oMLX Model Patcher
 
+[Download v0.1.0 for macOS](https://github.com/pastashrimps/oMLX-Model-Patcher/releases/download/v0.1.0/oMLX-Model-Patcher-v0.1.0.zip) · [SHA-256](https://github.com/pastashrimps/oMLX-Model-Patcher/releases/download/v0.1.0/SHA256SUMS) · [Release notes](https://github.com/pastashrimps/oMLX-Model-Patcher/releases/tag/v0.1.0)
+
 Open Ling 3.3 Flash Option A and ZeroPruned NemoChonk in the normal oMLX app. The offline patcher builds a second, locally signed app on the same APFS volume. The original stays available for rollback. Model files and oMLX settings stay in place.
 
 **Tested on Apple M5 Ultra, 256 GiB** with oMLX **0.8.9 (4515)**, MLX and MLX Metal **0.32.5**, mlx-lm **0.32.3.dev8+g0d4d3d04f** and mlx-vlm **0.8.1**. The patcher requires macOS on Apple Silicon, an available `/usr/bin/python3`, and `codesign`. Run as your usual user. It needs no downloads, pip packages, model conversion or custom server launcher.
@@ -47,7 +49,7 @@ python3 -B -m unittest discover -s tests -v
 python3 -B build.py --output dist
 ```
 
-Use a fresh output directory. The build produces an executable command, a ZIP with notices and a checksum file. Run `shasum -a 256 -c SHA256SUMS` inside the output directory.
+To reproduce the published ZIP exactly, build the [v0.1.0 tag](https://github.com/pastashrimps/oMLX-Model-Patcher/tree/v0.1.0). The ZIP includes the README from that tag. Use a fresh output directory. The build produces an executable command, a ZIP with notices and a checksum file. Run `shasum -a 256 -c SHA256SUMS` inside the output directory.
 
 The [original ZeroPruned repository](https://github.com/pastashrimps/ZeroPruned-oMLX-Patcher) is independent. The copy under `zeropruned/` preserves [v1.0.1](https://github.com/pastashrimps/ZeroPruned-oMLX-Patcher/tree/596652a42add610556a868ea0a34a99ecb7f1644) unchanged, including its separate builder and tests. Combined changes live outside that snapshot.
 
