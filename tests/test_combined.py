@@ -82,7 +82,13 @@ class PackageTests(Case):
             a, b = [(self.root / p / filename).read_bytes() for p in ("one", "two")]
             self.assertEqual(a, b)
         with zipfile.ZipFile(self.root / "one" / (build.NAME + ".zip")) as z:
-            self.assertEqual(len(z.namelist()), 3 + len(build.DOCUMENTS))
+            self.assertEqual(
+                len(z.namelist()), 3 + len(build.DOCUMENTS) + len(build.GUIDES)
+            )
+            for guide in build.GUIDES:
+                self.assertEqual(
+                    z.read("oMLX Model Patcher/" + guide), build.read(guide).encode()
+                )
             entry = "oMLX Model Patcher/" + build.COMMAND
             self.assertTrue((z.getinfo(entry).external_attr >> 16) & 0o111)
             self.assertEqual(z.read(entry), build.render())

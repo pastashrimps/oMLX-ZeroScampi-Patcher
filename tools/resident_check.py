@@ -489,6 +489,7 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
                         .get("cached_tokens", 0)
                     )
                     print(key_name, "reported cached tokens", hits, flush=True)
+                    require(hits > 0, f"No prefix cache hit for {key_name}")
                 from concurrent.futures import ThreadPoolExecutor
 
                 def pair(i):
@@ -511,7 +512,7 @@ def run(app, root, temp, mtp, bench, cached, depth, results):
                         .upper()
                     )
                     require(
-                        marker in value and ["SAPPHIRE", "ORCHID"][i] not in value,
+                        value.split() == [marker] * 10,
                         "Unexpected concurrent reply " + value[:110],
                     )
                     return value

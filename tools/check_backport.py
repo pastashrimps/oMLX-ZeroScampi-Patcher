@@ -46,7 +46,7 @@ def main():
     for diff in raw.decode().split("diff --git ")[1:]:
         name = diff.split(" b/")[0].removeprefix("a/")
         changes = []
-        for hunk in re.split(r"^@@ .*?@@.*?\n", diff, flags=re.M)[1:]:
+        for hunk in re.split(r"^@@ .*?@@.*?\n", diff, flags=re.MULTILINE)[1:]:
             changes.append(
                 [
                     "".join(

@@ -21,6 +21,7 @@ COMMAND = "oMLX Model Patcher.command"
 NAME = "oMLX-Model-Patcher-v" + VERSION
 PATCH = "omlx/patches/ling_jang/"
 ZERO = runpy.run_path(str(ROOT / "zeropruned/build.py"))
+GUIDES = ("docs/ling.md", "docs/maintenance.md", "docs/validation.md")
 DOCUMENTS = {
     "NOTICE": "NOTICE",
     "LICENSE": "LICENSE",
@@ -134,6 +135,7 @@ def build(directory):
     cmd = render()
     files = {COMMAND: cmd, "README.md": read("README.md").encode()}
     files.update({k: read(v).encode() for k, v in DOCUMENTS.items()})
+    files.update({name: read(name).encode() for name in GUIDES})
     files["SHA256SUMS"] = "".join(
         f"{digest(b)}  {k}\n" for k, b in files.items()
     ).encode()
